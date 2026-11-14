@@ -1,0 +1,101 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            gateway/requirements-dev.txt
+            loadtest/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r gateway/requirements-dev.txt -r loadtest/requirements.txt
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Unit tests
+        working-directory: gateway
+        run: python -m pytest -q
+
+      # Starts the gateway in front of the mock model server and runs the
+      # real load-test script against it for a few seconds. Catches a broken
+      # locustfile or a gateway that fails under concurrency.
+      - name: Load-test smoke run
+        run: |
+          (cd gateway && MOCK_TOKEN_DELAY=0.01 python -m uvicorn tests.mock_backend:app --port 8081 &)
+          (cd gateway && UPSTREAM_URL=http://127.0.0.1:8081 API_KEYS=ci-key \
+            python -m uvicorn app.main:app_from_env --factory --port 8000 &)
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/readyz >/dev/null && break
+            sleep 1
+          done
+          LLM_API_KEY=ci-key MAX_TOKENS=20 SUMMARY_FILE= locust -f loadtest/locustfile.py \
+            --host http://127.0.0.1:8000 --headless -u 4 -r 4 -t 15s --only-summary
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz \
+            | sudo tar xz -C /usr/local/bin kubeconform
+
+      - name: Render and validate Kubernetes manifests
+        run: |
+          for dir in deploy/base deploy/overlays/local deploy/overlays/small; do
+            echo "== $dir"
+            kubectl kustomize "$dir" | kubeconform -strict -summary \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          done
+
+      - name: Validate docker compose file
+        working-directory: deploy/compose
+        run: API_KEYS=ci-key docker compose config -q
+
+  image:
+    # Publishes ghcr.io/<owner>/<repo>/gateway for amd64 and arm64.
+    needs: [test, manifests]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: gateway
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/gateway:latest
+            ghcr.io/${{ github.repository }}/gateway:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
