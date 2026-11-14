@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: llm-serving
+
+resources:
+  - namespace.yaml
+  - llama.yaml
+  - gateway.yaml
+  - ingress.yaml
+  - prometheus.yaml
+  - grafana.yaml
+  - autoscaling.yaml
+
+# Config files become ConfigMaps. Kustomize adds a content hash to their
+# names, so changing a file rolls the pods that use it.
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml=prometheus/prometheus.yml
+  - name: grafana-datasources
+    files:
+      - grafana/datasource.yaml
+  - name: grafana-dashboard-provider
+    files:
+      - grafana/provider.yaml
+  - name: grafana-dashboards
+    files:
+      - grafana/dashboards/llm-serving.json

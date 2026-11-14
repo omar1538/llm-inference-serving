@@ -1,0 +1,43 @@
+# Autoscaling for the model server, driven by KEDA (install it first: `make keda`).
+#
+# Why not the usual CPU-based autoscaling: an LLM on CPU uses 100% of its
+# cores from the very first request, so CPU usage says nothing about how many
+# users are waiting. The signal used here is concurrency: how many requests
+# the gateway currently has in flight (running + queued).
+#
+# KEDA reads that number from Prometheus and keeps
+#     replicas = ceil(in-flight requests / threshold)
+# between minReplicaCount and maxReplicaCount. The threshold equals the number
+# of parallel slots of one replica (PARALLEL in llama.yaml).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: llama
+spec:
+  scaleTargetRef:
+    name: llama
+  minReplicaCount: 1
+  # 2 replicas x 2 CPUs fill a 4-core node. Raise this on a bigger machine.
+  maxReplicaCount: 2
+  pollingInterval: 10
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 30
+        scaleDown:
+          # Wait for 2 quiet minutes before removing a replica, so a short
+          # pause between bursts does not cause flapping.
+          stabilizationWindowSeconds: 120
+  triggers:
+    - type: prometheus
+      metricType: AverageValue
+      metadata:
+        serverAddress: http://prometheus.llm-serving.svc:9090
+        # Averaged over 30 s so a single spike does not start a replica.
+        query: sum(avg_over_time(gateway_inflight_requests[30s]))
+        threshold: "4"

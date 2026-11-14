@@ -1,0 +1,36 @@
+# Prometheus config for Kubernetes. Instead of a fixed target list it asks the
+# Kubernetes API which pods exist in this namespace and scrapes every pod
+# annotated with prometheus.io/scrape: "true". A replica added by the
+# autoscaler is picked up on its own.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: pods
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          own_namespace: true
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        action: keep
+        regex: "true"
+      - source_labels: [__meta_kubernetes_pod_phase]
+        action: drop
+        regex: Pending|Succeeded|Failed
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        action: replace
+        regex: (.+)
+        target_label: __metrics_path__
+      - source_labels: [__meta_kubernetes_pod_ip, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        action: replace
+        regex: (.+);(\d+)
+        replacement: $1:$2
+        target_label: __address__
+      # job = the pod's "app" label, so queries can say job="llama".
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        action: replace
+        target_label: job
+      - source_labels: [__meta_kubernetes_pod_name]
+        action: replace
+        target_label: pod

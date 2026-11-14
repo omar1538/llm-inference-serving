@@ -1,0 +1,60 @@
+# For a small server with 2 vCPUs (for example a free-tier cloud VM).
+# Compared to the base: a smaller model, one CPU per replica instead of two,
+# and two parallel slots per replica instead of four.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+patches:
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: llama-config
+      data:
+        MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+        MODEL_FILE: qwen2.5-0.5b-instruct-q4_k_m.gguf
+        MODEL_ALIAS: qwen2.5-0.5b-instruct
+        PARALLEL: "2"
+        CTX_SIZE: "4096"
+        THREADS: "1"
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: llama
+      spec:
+        template:
+          spec:
+            containers:
+              - name: llama-server
+                resources:
+                  requests:
+                    cpu: 700m
+                    memory: 1Gi
+                  limits:
+                    cpu: "1"
+                    memory: 2Gi
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: gateway
+      spec:
+        template:
+          spec:
+            containers:
+              - name: gateway
+                env:
+                  - name: MAX_INFLIGHT
+                    value: "12"
+  # Scale when more than 2 requests per replica are in flight (= PARALLEL).
+  - target:
+      kind: ScaledObject
+      name: llama
+    patch: |-
+      - op: replace
+        path: /spec/triggers/0/metadata/threshold
+        value: "2"

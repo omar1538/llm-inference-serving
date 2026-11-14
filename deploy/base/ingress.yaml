@@ -1,0 +1,18 @@
+# Exposes the API through Traefik, the ingress controller k3s ships with.
+# Only /v1 is routed: /metrics and the health endpoints stay inside the cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gateway
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  name: http

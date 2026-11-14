@@ -1,0 +1,151 @@
+# The model server: llama.cpp's llama-server running a quantized GGUF model on CPU.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llama-config
+data:
+  MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+  MODEL_FILE: qwen2.5-1.5b-instruct-q4_k_m.gguf
+  MODEL_ALIAS: qwen2.5-1.5b-instruct
+  # Requests generated at the same time by one replica. The autoscaler
+  # threshold in autoscaling.yaml should match this number.
+  PARALLEL: "4"
+  # Total context, shared between the parallel slots (8192 / 4 = 2048 each).
+  CTX_SIZE: "8192"
+  # Keep equal to the CPU limit below.
+  THREADS: "2"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-cache
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 3Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llama
+  labels:
+    app: llama
+spec:
+  # KEDA owns the replica count (autoscaling.yaml). This is only the start value.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llama
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Never run an extra copy during a rollout: on a 4-core node there is
+      # no CPU for it and the new pod would sit in Pending.
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: llama
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        # Downloads the model once into the shared volume. Later pods (after
+        # a scale-up or restart) find the file and start in seconds.
+        - name: fetch-model
+          image: curlimages/curl:8.11.1
+          envFrom:
+            - configMapRef:
+                name: llama-config
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              f="/models/$MODEL_FILE"
+              if [ -s "$f" ]; then echo "model already downloaded"; exit 0; fi
+              echo "downloading $MODEL_URL"
+              curl -fL --retry 5 --retry-delay 5 -C - -o "$f.part" "$MODEL_URL"
+              mv "$f.part" "$f"
+          volumeMounts:
+            - name: models
+              mountPath: /models
+      containers:
+        - name: llama-server
+          # Rolling tag. Pin it to the build you load-tested (tags look like
+          # server-b1234) before quoting numbers from it.
+          image: ghcr.io/ggml-org/llama.cpp:server
+          envFrom:
+            - configMapRef:
+                name: llama-config
+          args:
+            - --model
+            - /models/$(MODEL_FILE)
+            - --alias
+            - $(MODEL_ALIAS)
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --metrics
+            - --no-webui
+            - --parallel
+            - $(PARALLEL)
+            - --ctx-size
+            - $(CTX_SIZE)
+            - --threads
+            - $(THREADS)
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 1500m
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          # /health answers 503 while the model loads and 200 once it can serve.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: model-cache
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama
+spec:
+  selector:
+    app: llama
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

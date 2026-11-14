@@ -1,0 +1,83 @@
+# The public entry point. Needs the secret "gateway-secrets" (see `make secrets`).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels:
+    app: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: gateway
+          image: ghcr.io/omar1538/llm-inference-serving/gateway:latest
+          imagePullPolicy: Always
+          env:
+            - name: UPSTREAM_URL
+              value: http://llama:8080
+            - name: API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: gateway-secrets
+                  key: api-keys
+            # Running + queued requests accepted before answering 429.
+            # Must stay above maxReplicaCount x PARALLEL, otherwise the
+            # autoscaler can never see enough load to add the last replica.
+            - name: MAX_INFLIGHT
+              value: "24"
+            - name: MAX_TOKENS_CAP
+              value: "512"
+          ports:
+            - name: http
+              containerPort: 8000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # Liveness only checks the process. Readiness also checks that a
+          # model replica answers, so traffic is held back while it loads.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+spec:
+  selector:
+    app: gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

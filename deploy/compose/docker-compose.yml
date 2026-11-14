@@ -1,0 +1,89 @@
+# Whole stack on one machine, no Kubernetes. Start here.
+#
+#   cp .env.example .env
+#   docker compose up --build
+#
+# The first start downloads the model (about 1.1 GB) into a named volume.
+
+name: llm-serving
+
+services:
+  model-fetch:
+    image: curlimages/curl:8.11.1
+    user: "0"
+    environment:
+      MODEL_URL: ${MODEL_URL:-https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf}
+    volumes:
+      - models:/models
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        f=/models/model.gguf
+        if [ -s "$$f" ]; then echo "model already downloaded"; exit 0; fi
+        echo "downloading $$MODEL_URL"
+        curl -fL --retry 5 --retry-delay 5 -C - -o "$$f.part" "$$MODEL_URL"
+        mv "$$f.part" "$$f"
+
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    depends_on:
+      model-fetch:
+        condition: service_completed_successfully
+    volumes:
+      - models:/models:ro
+    command:
+      - --model
+      - /models/model.gguf
+      - --alias
+      - qwen2.5-1.5b-instruct
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --metrics
+      - --no-webui
+      # 4 requests generate at the same time; the 8192-token context is
+      # split between them (2048 tokens each).
+      - --parallel
+      - "4"
+      - --ctx-size
+      - "8192"
+      - --threads
+      - "${LLAMA_THREADS:-2}"
+
+  gateway:
+    build: ../../gateway
+    depends_on:
+      - llama
+    environment:
+      UPSTREAM_URL: http://llama:8080
+      API_KEYS: ${API_KEYS:?set API_KEYS in .env}
+      MAX_INFLIGHT: ${MAX_INFLIGHT:-24}
+    ports:
+      - "8000:8000"
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/llm-serving.json
+    volumes:
+      - ../base/grafana/datasource.yaml:/etc/grafana/provisioning/datasources/datasource.yaml:ro
+      - ../base/grafana/provider.yaml:/etc/grafana/provisioning/dashboards/provider.yaml:ro
+      - ../base/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+
+volumes:
+  models:

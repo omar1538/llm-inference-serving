@@ -1,0 +1,17 @@
+# Prometheus config for the docker compose stack (fixed targets).
+# The Kubernetes version discovers pods instead: deploy/base/prometheus/prometheus.yml
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: gateway
+    static_configs:
+      - targets: ["gateway:8000"]
+        labels:
+          pod: gateway
+
+  - job_name: llama
+    static_configs:
+      - targets: ["llama:8080"]
+        labels:
+          pod: llama

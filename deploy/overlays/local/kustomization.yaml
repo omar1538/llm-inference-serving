@@ -1,0 +1,21 @@
+# Local cluster (k3d): use the gateway image built on this machine instead of
+# pulling it from GHCR.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  - name: ghcr.io/omar1538/llm-inference-serving/gateway
+    newName: llm-gateway
+    newTag: dev
+
+patches:
+  - target:
+      kind: Deployment
+      name: gateway
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
