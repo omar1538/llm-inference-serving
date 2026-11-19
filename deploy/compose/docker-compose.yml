@@ -59,7 +59,9 @@ services:
     environment:
       UPSTREAM_URL: http://llama:8080
       API_KEYS: ${API_KEYS:?set API_KEYS in .env}
-      MAX_INFLIGHT: ${MAX_INFLIGHT:-24}
+      # Running + queued requests accepted before answering 429. One replica
+      # with 4 slots: 4 generating + 4 waiting, then reject quickly.
+      MAX_INFLIGHT: ${MAX_INFLIGHT:-8}
     ports:
       - "8000:8000"
 

@@ -6,8 +6,10 @@ token, pauses, and repeats. Two numbers are recorded per request:
   * "chat: time to first token"  how long before text starts to appear
   * "chat: full response"        how long until the answer is complete
 
-A 429 from the gateway (server at capacity) is counted as a failure, so the
-failure rate in the report is the share of users who got turned away.
+A 429 from the gateway (server at capacity) is recorded under its own name,
+"chat: rejected (429)", as a failure. Keeping it apart means the latency numbers
+above only describe requests that got an answer; a rejection takes a few
+milliseconds and would otherwise pull the percentiles down.
 
 Fixed number of users:
     LLM_API_KEY=... locust -f loadtest/locustfile.py --host http://localhost:8000 \
@@ -85,6 +87,7 @@ class ChatUser(HttpUser):
         ) as response:
             if response.status_code == 429:
                 totals["rejected"] += 1
+                response.request_meta["name"] = "chat: rejected (429)"
                 response.failure("429: server at capacity")
                 return
             if response.status_code != 200:
@@ -148,7 +151,8 @@ def _on_stop(environment, **_kwargs) -> None:
         "duration_s": round(elapsed, 1),
         "requests_completed": totals["completed"],
         "requests_rejected_429": totals["rejected"],
-        "requests_failed_total": full.num_failures,
+        # Failures other than 429 (errors, broken streams).
+        "requests_failed_other": full.num_failures,
         "completion_tokens": totals["completion_tokens"],
         "tokens_per_second": round(totals["completion_tokens"] / elapsed, 1),
         "ttft_ms": {

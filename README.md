@@ -146,14 +146,36 @@ requests rejected with 429, and writes CSV and HTML reports to `loadtest/results
 
 ## Results
 
-Not measured yet. Numbers will be added here from a recorded run, together with
-the hardware they were measured on.
+Measured on 2026-11-19 with the Docker Compose stack: Intel Core i7-13700H
+(14 cores / 20 threads), Docker Desktop on Windows 11 with ~11.5 GB for Docker.
+Model: Qwen2.5-1.5B-Instruct Q4_K_M on CPU, 1 llama-server replica, 4 parallel
+slots, 8 CPU threads (`LLAMA_THREADS=8`), `max_tokens` 128, `MAX_INFLIGHT` 8.
+Each scenario ran for 2 minutes (`locustfile.py`, `-u N -t 2m`); the raw reports
+are written to `loadtest/results/`, which is gitignored. Latency columns only
+count requests that got an answer.
 
-| Scenario | Replicas | Time to first token p50 / p95 | Full response p95 | Tokens / s | Rejected |
+| Scenario | Replicas | Time to first token p50 / p95 | Full response p95 | Tokens / s | Rejected (429) |
 |---|---|---|---|---|---|
-| 2 users | | | | | |
-| 6 users | | | | | |
-| 14 users | | | | | |
+| 2 users | 1 | 0.23 s / 1.1 s | 9.8 s | 25.5 | 0 |
+| 6 users | 1 | 4.2 s / 9.4 s | 23 s | 36.3 | 0 |
+| 14 users | 1 | 14 s / 18 s | 32 s | 30.9 | 319 of 353 attempts |
+
+What the numbers show:
+
+- One replica tops out at roughly 30–36 generated tokens per second in total.
+  With 2 users, each answer streams at about 16 tokens/s and the first word
+  appears in a quarter of a second.
+- At 6 users there are more requests than slots (4), so some wait in the queue
+  and time to first token rises to several seconds.
+- At 14 users the gateway's limit kicks in: once 8 requests are running or
+  queued, new ones get a 429 in about 20 ms instead of waiting. The requests
+  that are accepted still finish in about 30 s. Without the limit (an earlier
+  run with `MAX_INFLIGHT` 24 and 2 threads), time to first token at 14 users
+  reached 40 s p50 and 56 s p95, with nobody turned away. Rejected users retry
+  after 1–3 s, so the 429 count is attempts, not people.
+- Each run completed 26–37 requests, so the p95 values are rough.
+- Spreading this load over more replicas is the job of the autoscaler; see
+  [How autoscaling works](#how-autoscaling-works).
 
 ## Design notes
 
