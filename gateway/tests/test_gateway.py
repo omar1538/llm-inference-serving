@@ -164,12 +164,17 @@ def test_streaming_keeps_usage_when_client_asks(stack, auth):
 
 def test_tokens_arrive_incrementally_not_buffered(stack, auth):
     url, _, _ = stack(token_delay=0.1)
-    start = time.perf_counter()
     arrival = []
-    with httpx.stream("POST", url + CHAT, json=body(stream=True, max_tokens=6), headers=auth) as r:
-        for line in r.iter_lines():
-            if line.startswith("data: ") and '"content": "tok' in line:
-                arrival.append(time.perf_counter() - start)
+    # Build the client before starting the clock: creating one loads the SSL
+    # certificate store, which takes ~0.5 s on Windows and is not gateway time.
+    with httpx.Client() as client:
+        start = time.perf_counter()
+        with client.stream(
+            "POST", url + CHAT, json=body(stream=True, max_tokens=6), headers=auth
+        ) as r:
+            for line in r.iter_lines():
+                if line.startswith("data: ") and '"content": "tok' in line:
+                    arrival.append(time.perf_counter() - start)
     assert len(arrival) == 6
     # 6 tokens at 0.1 s spacing: the first must show up long before the last.
     assert arrival[0] < 0.3
