@@ -1,0 +1,16 @@
+{
+  "duration_s": 117.6,
+  "requests_completed": 8,
+  "requests_rejected_429": 0,
+  "requests_failed_other": 0,
+  "completion_tokens": 986,
+  "tokens_per_second": 8.4,
+  "ttft_ms": {
+    "p50": 450,
+    "p95": 630
+  },
+  "full_response_ms": {
+    "p50": 11000,
+    "p95": 21000
+  }
+}

@@ -142,38 +142,84 @@ time to first token, full response time, tokens per second and the share of
 requests rejected with 429, and writes CSV and HTML reports to `loadtest/results/`.
 
 `loadtest/locustfile.py` can also be run on its own with a fixed number of users
-(`-u 8 -r 2 -t 2m`).
+(`-u 8 -r 2 -t 2m`). `loadtest/compose_bench.sh` produces the Compose tables
+below: for each thread count it restarts llama-server, times the first request,
+warms up, and runs the locustfile at 1, 2, 4, 8 and 16 users.
 
 ## Results
 
-Measured on 2026-11-19 with the Docker Compose stack: Intel Core i7-13700H
-(14 cores / 20 threads), Docker Desktop on Windows 11 with ~11.5 GB for Docker.
-Model: Qwen2.5-1.5B-Instruct Q4_K_M on CPU, 1 llama-server replica, 4 parallel
-slots, 8 CPU threads (`LLAMA_THREADS=8`), `max_tokens` 128, `MAX_INFLIGHT` 8.
-Each scenario ran for 2 minutes (`locustfile.py`, `-u N -t 2m`); the raw reports
-are written to `loadtest/results/`, which is gitignored. Latency columns only
-count requests that got an answer.
+### Setup
 
-| Scenario | Replicas | Time to first token p50 / p95 | Full response p95 | Tokens / s | Rejected (429) |
+| | |
+|---|---|
+| CPU | Intel Core i7-13700H: 14 cores (6 performance + 8 efficiency), 20 logical processors |
+| Memory | 23.6 GB in the laptop; Docker Desktop (WSL 2) sees 20 CPUs and 11.5 GB |
+| OS | Windows 11 Pro, Docker Desktop on WSL 2 |
+| Model | Qwen2.5-1.5B-Instruct, GGUF Q4_K_M, on CPU |
+| Server | llama.cpp `llama-server` build b12464 (`server-b12464`), 4 parallel slots, 8192-token context |
+| Gateway | `MAX_INFLIGHT` 8 (4 generating + 4 queued, then 429) |
+| Load | `loadtest/compose_bench.sh`: `locustfile.py`, streaming, `max_tokens` 128, 10 prompts, each user waits 1–3 s between requests, 2 minutes per row after 3 warm-up requests |
+
+Measured on 2026-12-02 with the Docker Compose stack (1 model replica), once with
+2 CPU threads and once with 6 (one per performance core). Latency columns only
+count requests that got an answer; a 429 takes about 20 ms and is counted
+separately. Rejected users retry after 1–3 s, so the 429 share is a share of
+attempts, not of people. Summaries and per-run CSVs are in
+[docs/results/compose/](docs/results/compose/).
+
+**2 threads**
+
+| Users | Answered | Time to first token p50 / p95 | Full response p95 | Tokens / s (total) | Rejected (429) |
 |---|---|---|---|---|---|
-| 2 users | 1 | 0.23 s / 1.1 s | 9.8 s | 25.5 | 0 |
-| 6 users | 1 | 4.2 s / 9.4 s | 23 s | 36.3 | 0 |
-| 14 users | 1 | 14 s / 18 s | 32 s | 30.9 | 319 of 353 attempts |
+| 1 | 8 | 0.45 s / 0.63 s | 21 s | 8.4 | 0 |
+| 2 | 12 | 0.61 s / 3.2 s | 25 s | 12.7 | 0 |
+| 4 | 18 | 0.39 s / 1.9 s | 27 s | 17.9 | 0 |
+| 8 | 24 | 18 s / 20 s | 39 s | 23.7 | 0 |
+| 16 | 26 | 18 s / 23 s | 43 s | 25.0 | 459 of 485 attempts (95%) |
 
-What the numbers show:
+**6 threads**
 
-- One replica tops out at roughly 30–36 generated tokens per second in total.
-  With 2 users, each answer streams at about 16 tokens/s and the first word
-  appears in a quarter of a second.
-- At 6 users there are more requests than slots (4), so some wait in the queue
-  and time to first token rises to several seconds.
-- At 14 users the gateway's limit kicks in: once 8 requests are running or
-  queued, new ones get a 429 in about 20 ms instead of waiting. The requests
-  that are accepted still finish in about 30 s. Without the limit (an earlier
-  run with `MAX_INFLIGHT` 24 and 2 threads), time to first token at 14 users
-  reached 40 s p50 and 56 s p95, with nobody turned away. Rejected users retry
-  after 1–3 s, so the 429 count is attempts, not people.
-- Each run completed 26–37 requests, so the p95 values are rough.
+| Users | Answered | Time to first token p50 / p95 | Full response p95 | Tokens / s (total) | Rejected (429) |
+|---|---|---|---|---|---|
+| 1 | 15 | 0.13 s / 0.18 s | 6.9 s | 14.8 | 0 |
+| 2 | 23 | 0.16 s / 0.36 s | 9.5 s | 21.8 | 0 |
+| 4 | 34 | 0.34 s / 1.3 s | 15 s | 33.2 | 0 |
+| 8 | 39 | 11 s / 13 s | 26 s | 38.2 | 0 |
+| 16 | 47 | 10 s / 11 s | 22 s | 46.0 | 433 of 480 attempts (90%) |
+
+**Restart time** (first request after recreating the llama-server container,
+1 output token, against a warm request of the same size; the model file was
+already in the OS file cache):
+
+| Threads | First request | Warm request |
+|---|---|---|
+| 2 | 1.42 s | 0.42 s |
+| 6 | 0.39 s and 0.28 s (two restarts) | 0.20 s and 0.17 s |
+
+### Findings
+
+- **Thread count matters most.** Going from 2 to 6 threads (one per performance
+  core) cut time to first token for a single user from 0.45 s to 0.13 s, full
+  responses from 21 s to 6.9 s (p95), and raised total throughput at 4 users
+  from 17.9 to 33.2 tokens/s.
+- **One replica saturates at its 4 slots.** Up to 4 users, time to first token
+  stays around a second or less. At 8 users there are more requests than
+  slots, new requests wait in the queue for a free one, and time to first token jumps to 11 s (6 threads) or
+  18 s (2 threads), while throughput only rises from 33 to 38 tokens/s. More
+  users stop buying more output; they only buy more waiting.
+- **Backpressure keeps the wait bounded.** At 16 users the gateway turns away
+  90–95% of attempts in about 20 ms, and the accepted requests take no longer
+  than at 8 users (time to first token 10 s vs 11 s with 6 threads). In an
+  earlier run without a tight limit (`MAX_INFLIGHT` 24, 2 threads, 14 users),
+  time to first token reached 40 s p50 and 56 s p95 and nobody was turned away.
+- **Restarts are cheap once the model is on disk.** Recreating the container
+  costs well under 2 s on the first request. The one-time download of the
+  model (1.12 GB) is not included.
+- **Caveats.** Each row is one 2-minute run with 8–47 answered requests, so the
+  p95 values are rough. The 6-thread, 16-user row was run separately after
+  Docker Desktop restarted; its higher throughput than the 8-user row
+  (46.0 vs 38.2 tokens/s) was not investigated further. Runs on a laptop are
+  sensitive to temperature and background load.
 - Spreading this load over more replicas is the job of the autoscaler; see
   [How autoscaling works](#how-autoscaling-works).
 
@@ -207,8 +253,10 @@ What the numbers show:
 - **Random load balancing.** The Service picks a replica at random, not the least
   busy one.
 - **One gateway replica.** The in-flight counter lives in the gateway process.
-- **Rolling model-server image tag.** `ghcr.io/ggml-org/llama.cpp:server` moves.
-  Pin a build before comparing numbers across runs.
+- **Laptop numbers.** The results come from one laptop running Docker Desktop
+  on Windows. They show how the system behaves, not what a server would reach.
+- **Model-server image pinned.** `llama.cpp:server-b12464` is the build the
+  numbers were measured with. Updating it means measuring again.
 
 ## Development
 
