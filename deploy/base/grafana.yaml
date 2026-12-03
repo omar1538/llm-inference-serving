@@ -34,6 +34,10 @@ spec:
               value: "false"
             - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
               value: /var/lib/grafana/dashboards/llm-serving.json
+            # The Prometheus data source is built in; skip downloading
+            # plugins from the internet at every start.
+            - name: GF_PLUGINS_PREINSTALL_DISABLED
+              value: "true"
           ports:
             - name: http
               containerPort: 3000
@@ -41,8 +45,13 @@ spec:
             requests:
               cpu: 50m
               memory: 128Mi
+            # With 384Mi, Grafana 13 ran just under the limit and spent its
+            # time in garbage collection, using all 20 cores of the test
+            # machine. The CPU limit keeps a dashboard from ever starving
+            # the model server.
             limits:
-              memory: 384Mi
+              cpu: "1"
+              memory: 768Mi
           readinessProbe:
             httpGet:
               path: /api/health
