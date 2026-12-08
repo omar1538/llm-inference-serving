@@ -1,0 +1,121 @@
+time,inflight,keda_input_30s_avg,desired_replicas,ready_replicas,llama_pods
+21:32:16,0.0,0.0,1,1,mdf89:1/1:Running 
+21:29:47,0.0,0.0,1,1,mdf89:1/1:Running 
+21:29:53,0.0,0.0,1,1,mdf89:1/1:Running 
+21:29:59,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:05,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:11,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:16,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:22,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:28,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:34,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:40,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:46,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:52,0.0,0.0,1,1,mdf89:1/1:Running 
+21:30:57,0.0,0.0,1,1,mdf89:1/1:Running 
+21:31:03,0.0,0.0,1,1,mdf89:1/1:Running 
+21:31:09,0.0,0.0,1,1,mdf89:1/1:Running 
+21:31:15,0.0,0.0,1,1,mdf89:1/1:Running 
+21:31:21,0.0,0.0,1,1,mdf89:1/1:Running 
+21:31:27,0.0,0.0,1,1,mdf89:1/1:Running 
+21:31:33,0.0,0.0,1,1,mdf89:1/1:Running 
+21:31:39,0.0,0.0,1,1,mdf89:1/1:Running 
+21:34:20,6.0,6.0,1,1,mdf89:1/1:Running 
+21:34:26,4.0,5.33,2,1,ct5z8:0/1:Running mdf89:1/1:Running 
+21:34:32,6.0,5.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:32:03,0.0,0.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:44,6.0,5.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:50,6.0,5.6,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:55,5.0,5.8,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:32:27,0.0,0.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:32:32,0.0,0.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:32:38,0.0,0.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:32:45,0.0,0.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:32:51,0.0,0.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:32:57,0.0,0.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:38,5.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:09,2.0,2.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:16,2.0,2.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:22,2.0,2.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:28,2.0,2.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:35,2.0,2.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:42,1.0,1.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:49,1.0,1.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:33:56,1.0,1.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:03,1.0,1.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:09,6.0,6.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:16,6.0,6.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:23,6.0,6.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:29,6.0,5.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:36,6.0,5.5,2,,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:43,6.0,5.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:50,6.0,5.6,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:34:56,5.0,5.8,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:03,5.0,5.75,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:10,5.0,5.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:16,5.0,5.33,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:58,13.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:30,5.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:37,5.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:43,5.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:50,5.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:35:57,5.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:38,5.0,5.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:10,14.0,13.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:16,14.0,13.67,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:23,14.0,13.75,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:30,14.0,13.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:36,14.0,13.57,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:43,13.0,0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:50,14.0,13.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:36:57,13.0,13.67,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:04,12.0,0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:11,14.0,13.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:18,14.0,13.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:25,10.0,13.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:31,2.0,11.33,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:37,1.0,9.17,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:44,2.0,5.17,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:50,2.0,3.17,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:37:56,2.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:03,2.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:10,2.0,2.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:16,1.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:23,2.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:28,2.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:34,0.0,1.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:40,2.0,1.5,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:46,2.0,1.67,2,,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:52,0.0,1.33,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:38:59,2.0,1.67,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:06,2.0,1.67,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:12,2.0,1.67,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:18,2.0,1.67,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:24,2.0,2.0,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:31,1.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:37,2.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:43,2.0,1.83,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:49,1.0,1.67,2,2,ct5z8:1/1:Running mdf89:1/1:Running 
+21:39:55,2.0,1.67,1,1,ct5z8:1/1:Terminating mdf89:1/1:Running 
+21:40:01,1.0,1.67,1,1,ct5z8:1/1:Terminating mdf89:1/1:Running 
+21:40:07,2.0,1.67,1,1,mdf89:1/1:Running 
+21:40:13,2.0,1.67,1,1,mdf89:1/1:Running 
+21:40:19,0.0,1.5,1,1,mdf89:1/1:Running 
+21:40:25,0.0,1.17,1,1,mdf89:1/1:Running 
+21:40:30,0.0,1.0,1,1,mdf89:1/1:Running 
+21:40:36,0.0,0.67,1,1,mdf89:1/1:Running 
+21:40:41,0.0,0.33,1,1,mdf89:1/1:Running 
+21:40:46,0.0,0.33,1,1,mdf89:1/1:Running 
+21:40:52,0.0,0.0,1,1,mdf89:1/1:Running 
+21:40:57,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:03,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:08,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:14,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:19,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:25,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:30,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:36,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:41,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:47,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:53,0.0,0.0,1,1,mdf89:1/1:Running 
+21:41:59,0.0,0.0,1,1,mdf89:1/1:Running 

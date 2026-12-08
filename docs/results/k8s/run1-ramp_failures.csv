@@ -1,0 +1,4 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,chat: full response,CatchResponseError('stream ended before [DONE]'),2,2026-12-03T09:51:11Z,2026-12-03T09:51:11Z
+POST,chat: full response,CatchResponseError('HTTP 503'),2,2026-12-03T09:48:18Z,2026-12-03T09:48:18Z
+POST,chat: full response,CatchResponseError('HTTP 0'),12,2026-12-03T09:44:06Z,2026-12-03T09:48:23Z
