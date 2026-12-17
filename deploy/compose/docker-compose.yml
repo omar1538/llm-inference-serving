@@ -26,7 +26,7 @@ services:
         mv "$$f.part" "$$f"
 
   llama:
-    image: ghcr.io/ggml-org/llama.cpp:server
+    image: ghcr.io/ggml-org/llama.cpp:server-b12464
     depends_on:
       model-fetch:
         condition: service_completed_successfully

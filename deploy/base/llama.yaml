@@ -76,9 +76,8 @@ spec:
               mountPath: /models
       containers:
         - name: llama-server
-          # Rolling tag. Pin it to the build you load-tested (tags look like
-          # server-b1234) before quoting numbers from it.
-          image: ghcr.io/ggml-org/llama.cpp:server
+          # Pinned to the llama.cpp build the README numbers were measured with.
+          image: ghcr.io/ggml-org/llama.cpp:server-b12464
           envFrom:
             - configMapRef:
                 name: llama-config
