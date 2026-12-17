@@ -57,6 +57,8 @@ image: ## Build the gateway image and load it into the k3d cluster
 keda: ## Install KEDA (the autoscaler) into the cluster
 	kubectl apply --server-side -f https://github.com/kedacore/keda/releases/download/v$(KEDA_VERSION)/keda-$(KEDA_VERSION).yaml
 	kubectl -n keda rollout status deploy/keda-operator --timeout=180s
+	# The ScaledObject type must be usable before `make deploy` applies one.
+	kubectl wait --for=condition=Established crd/scaledobjects.keda.sh --timeout=60s
 
 .PHONY: secrets
 secrets: ## Create the API key and the Grafana password (only if missing)

@@ -160,8 +160,8 @@ warms up, and runs the locustfile at 1, 2, 4, 8 and 16 users.
 | Gateway | `MAX_INFLIGHT` 8 (4 generating + 4 queued, then 429) |
 | Load | `loadtest/compose_bench.sh`: `locustfile.py`, streaming, `max_tokens` 128, 10 prompts, each user waits 1–3 s between requests, 2 minutes per row after 3 warm-up requests |
 
-Measured on 2026-12-02 with the Docker Compose stack (1 model replica), once with
-2 CPU threads and once with 6 (one per performance core). Latency columns only
+Measured on 2026-12-02 with the Docker Compose stack (1 model replica), on mains
+power, once with 2 CPU threads and once with 6 (one per performance core). Latency columns only
 count requests that got an answer; a 429 takes about 20 ms and is counted
 separately. Rejected users retry after 1–3 s, so the 429 share is a share of
 attempts, not of people. Summaries and per-run CSVs are in
@@ -223,6 +223,62 @@ already in the OS file cache):
 - Spreading this load over more replicas is the job of the autoscaler; see
   [How autoscaling works](#how-autoscaling-works).
 
+### Kubernetes: autoscaling
+
+Same laptop, on mains power, local k3d cluster (k3s v1.35.5, KEDA 2.21.0),
+`deploy/overlays/local`. Each llama-server replica has 2 threads, a 2-CPU limit
+and 4 slots; KEDA keeps between 1 and 2 replicas; the gateway allows 24 requests
+in flight. The load is `loadtest/ramp.py`: 2 users for 1 minute, 6 for 2
+minutes, 14 for 4 minutes, then 2 for 3 minutes, sent from a container on the
+cluster's Docker network. A small script recorded the in-flight count, KEDA's
+input and the llama pods every 5–7 s. Data:
+[docs/results/k8s/](docs/results/k8s/).
+
+![In-flight requests and ready replicas during run 4](docs/images/autoscaling.png)
+
+Two runs on 2026-12-03 scaled 1 → 2 → 1:
+
+| Run | Answered | Failed | Time to first token p50 / p95 | Full response p95 | Tokens / s (total) |
+|---|---|---|---|---|---|
+| 1 (before the scale-down fix) | 147 | 16: 12 no response, 2 HTTP 503, 2 cut off when the test stopped | 3.8 s / 35 s | 55 s | 27.1 |
+| 4 (after it) | 125 | 9: no response | 6.0 s / 39 s | 68 s | 23.7 |
+
+| Step | Run 1 | Run 4 |
+|---|---|---|
+| KEDA input passes 4 → second pod created | 11 s | not measurable (clock jump) |
+| Second pod created → ready | 6 s | 6 s |
+| KEDA input falls below 4 → second pod stopping | 118 s | 125 s |
+
+- **Scaling follows concurrency.** The second replica was added when the
+  6-user stage pushed the 30-second average of in-flight requests above 4, and
+  removed once it had stayed below 4 for the configured 120 s.
+- **A new replica is ready in about 6 s**, because the model file is already on
+  the shared volume. Rolling out a llama-server configuration change took 5.5 s
+  for the same reason.
+- **Scale-down used to break running answers.** In run 1 the removed pod
+  stopped while it was still generating, and the gateway logged 2 broken
+  backend streams. A `preStop` hook now waits until llama-server reports no
+  running or queued request (at most 110 s) before it stops; in run 4 the
+  gateway logged no broken stream.
+- **Not comparable with the Compose tables.** The ramp spends 4 of its 10
+  minutes at 14 users, above the 8 slots of two replicas, so its latency
+  percentiles mix very different load levels.
+- **The test machine's clock disturbed both runs.** The Windows clock was
+  2.5 minutes fast and never synchronized (`w32tm` source "Local CMOS Clock").
+  The VM under Docker Desktop keeps correct time, and Hyper-V kept pushing the
+  host time into it, so the VM clock jumped back and forth by 2.5 minutes every
+  few seconds (`Time jumped backwards` in the kernel log). Kubernetes marked
+  the node `NotReady` at least once around run 4, and Prometheus dropped
+  samples, so KEDA's input read 0 twice under full load (visible in the chart;
+  the 120 s scale-down window absorbed both). The "no response" failures
+  happened in the same period; I have not proven which mechanism cut each of
+  them. Because of the jumps, the chart uses sample numbers instead of times,
+  and there is no Grafana screenshot of these runs: Prometheus kept only part
+  of the data.
+- **Discarded runs.** Run 2 was interrupted by the laptop going into standby,
+  and run 3 ran on battery (16 failed, time to first token p95 67 s). Neither
+  is used here.
+
 ## Design notes
 
 - **Concurrency-based scaling.** Explained above. The threshold equals the number
@@ -255,6 +311,8 @@ already in the OS file cache):
 - **One gateway replica.** The in-flight counter lives in the gateway process.
 - **Laptop numbers.** The results come from one laptop running Docker Desktop
   on Windows. They show how the system behaves, not what a server would reach.
+  The Kubernetes runs were also disturbed by the host clock (see above). A
+  rerun on a machine with a synchronized clock has not been done yet.
 - **Model-server image pinned.** `llama.cpp:server-b12464` is the build the
   numbers were measured with. Updating it means measuring again.
 
