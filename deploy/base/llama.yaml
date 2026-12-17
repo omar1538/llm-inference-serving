@@ -53,7 +53,8 @@ spec:
         prometheus.io/port: "8080"
         prometheus.io/path: /metrics
     spec:
-      terminationGracePeriodSeconds: 30
+      # Long enough for the preStop hook below to let running answers finish.
+      terminationGracePeriodSeconds: 120
       initContainers:
         # Downloads the model once into the shared volume. Later pods (after
         # a scale-up or restart) find the file and start in seconds.
@@ -101,6 +102,24 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+          # On scale-down, finish the answers already in progress before the
+          # server stops; otherwise those users get a cut-off stream. The pod
+          # leaves the Service as soon as it starts terminating, so no new
+          # requests arrive; wait 5 s for that to spread, then until the
+          # server reports no running or queued request (at most 110 s).
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    sleep 5
+                    i=0
+                    while [ "$i" -lt 110 ] && curl -s localhost:8080/metrics \
+                        | grep -Eq '^llamacpp:requests_(processing|deferred) [1-9]'; do
+                      sleep 1; i=$((i + 1))
+                    done
           resources:
             requests:
               cpu: 1500m
