@@ -60,12 +60,14 @@ jobs:
             | sudo tar xz -C /usr/local/bin kubeconform
 
       - name: Render and validate Kubernetes manifests
+        # The KEDA ScaledObject schema is kept in ci/schemas (copied from
+        # datreeio/CRDs-catalog at a5b3d7a) so this step needs no download.
         run: |
           for dir in deploy/base deploy/overlays/local deploy/overlays/small; do
             echo "== $dir"
             kubectl kustomize "$dir" | kubeconform -strict -summary \
               -schema-location default \
-              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+              -schema-location 'ci/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           done
 
       - name: Validate docker compose file
