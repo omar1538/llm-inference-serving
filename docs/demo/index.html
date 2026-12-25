@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM serving demo</title>
+<meta name="description" content="An interactive explainer of a self-hosted LLM API: drag the number of users and watch requests flow through a gateway into model slots, wait in a queue, get rejected, and trigger autoscaling from one to two replicas. Below it, charts of the measured load-test results and a recorded Kubernetes autoscaling run. Dark blue page with sky-blue and pink accents, like a live system diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0e2f52;--line:#24496f;--ink:#ffffff;--mute:#a9c1da;--sky:#8fd3ff;--pink:#ff5c8a}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--bg2)}
+h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 12px}
+h2{font-weight:400;font-size:clamp(24px,3vw,34px);line-height:1.1;margin:0 0 8px}
+p{max-width:68ch;margin:0 0 12px}
+.lede{color:var(--mute);font-size:17px}
+.note{color:var(--mute);font-size:14px}
+a{color:var(--sky)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;margin-top:24px;align-items:start}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}}
+#sim{width:100%;height:440px;display:block;background:#08203a;border-radius:12px}
+.panel{display:grid;gap:18px}
+label{display:block;font-weight:500;margin-bottom:6px}
+input[type=range]{width:100%;height:44px;accent-color:var(--sky)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg button{min-height:44px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;border-radius:8px;cursor:pointer;padding:6px 8px;line-height:1.2}
+.seg button[aria-pressed=true]{background:var(--sky);color:var(--bg);border-color:var(--sky);font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.read div{border-top:1px solid var(--line);padding-top:6px}
+.read b{display:block;font-size:26px;font-weight:400;line-height:1.1}
+.read span{color:var(--mute);font-size:13px}
+.read .bad b{color:var(--pink)}
+#rule{font-size:15px;min-height:4.6em;border-left:3px solid var(--sky);padding-left:12px;color:var(--ink)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:24px;margin:28px 0 36px}
+.figs b{display:block;font-size:clamp(30px,4vw,44px);font-weight:300;line-height:1.05}
+.figs b em{font-style:normal;color:var(--sky)}
+.figs span{color:var(--mute);font-size:15px}
+.chart{position:relative;margin-top:8px}
+.chart svg{width:100%;display:block;overflow:visible}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0 4px;color:var(--mute);font-size:14px}
+.legend i{display:inline-block;width:22px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+.tip{position:absolute;pointer-events:none;background:#fff;color:var(--bg);padding:6px 10px;border-radius:6px;font-size:14px;line-height:1.3;white-space:nowrap;opacity:0;transform:translate(-50%,-115%)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;margin-top:12px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.steps{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;list-style:none;padding:0}
+.steps li{flex:1 1 170px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.steps li b{display:block;font-weight:600}
+.steps li span{color:var(--mute);font-size:14px}
+footer{color:var(--mute);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>A small LLM API that queues, rejects and scales under load</h1>
+<p class="lede">A Qwen2.5-1.5B model served by llama.cpp on a laptop CPU, behind a FastAPI gateway, with Prometheus metrics and KEDA autoscaling on Kubernetes. Drag the number of users and watch what the system does.</p>
+
+<div class="stage">
+<canvas id="sim" aria-label="Animated diagram: users send requests to a gateway, which forwards them to model replicas with four slots each"></canvas>
+<div class="panel">
+<div>
+<label for="users">Users sending requests: <span id="uval">4</span></label>
+<input id="users" type="range" min="1" max="16" step="1" value="4">
+</div>
+<div>
+<label id="modelbl">Setup</label>
+<div class="seg" role="group" aria-labelledby="modelbl">
+<button id="m-compose" aria-pressed="false">Docker Compose<br><small>1 replica, limit 8</small></button>
+<button id="m-k8s" aria-pressed="true">Kubernetes<br><small>KEDA 1–2, limit 24</small></button>
+</div>
+</div>
+<div class="read">
+<div><b id="r-inf">0</b><span>in flight / limit</span></div>
+<div><b id="r-rep">1</b><span>model replicas</span></div>
+<div><b id="r-gen">0</b><span>generating</span></div>
+<div><b id="r-wait">0</b><span>waiting for a slot</span></div>
+<div><b id="r-keda">0.0</b><span>KEDA input (30 s avg)</span></div>
+<div class="bad"><b id="r-rej">0</b><span>rejected with 429</span></div>
+</div>
+<p id="rule"></p>
+</div>
+</div>
+<p class="note" style="margin-top:14px">Simulation, running 6× faster than real time. The rules are the project's real settings: 4 slots per replica, the gateway's in-flight limit, KEDA's threshold of 4, a new replica ready after about 6 s, and a 120 s wait before scaling down. How long each answer takes is illustrative, not measured.</p>
+</div>
+</header>
+
+<section class="band alt">
+<div class="wrap">
+<h2>Measured: thread count matters most, and one replica fills up at 4 users</h2>
+<p class="note">Docker Compose, 1 replica, Intel i7-13700H laptop CPU, no GPU. Locust load tests, 2 minutes per row, streaming answers up to 128 tokens.</p>
+<div class="figs">
+<div><b>0.45 <em>→</em> 0.13 s</b><span>time to first token for one user, going from 2 to 6 CPU threads</span></div>
+<div><b>17.9 <em>→</em> 33.2</b><span>tokens per second in total at 4 users, 2 → 6 threads</span></div>
+<div><b>≈ 6 s</b><span>for a second replica to become ready on Kubernetes</span></div>
+<div><b>2 <em>→</em> 0</b><span>broken streams logged by the gateway around scale-down, before and after adding a drain step (preStop) to the pods</span></div>
+</div>
+
+<div class="two">
+<div>
+<h2 style="font-size:22px">Time to first token jumps once users outnumber slots</h2>
+<div class="legend"><span><i style="border-color:var(--sky)"></i>6 threads</span><span><i style="border-color:var(--pink);border-top-style:dashed"></i>2 threads</span></div>
+<div class="chart" id="c1"><svg id="s1" height="300"></svg><div class="tip" id="t1"></div></div>
+<p class="note">Median time to first token, in seconds, by number of users. Past 4 users the extra requests wait in a queue for a free slot.</p>
+</div>
+<div>
+<h2 style="font-size:22px">Recorded run: replicas went 1 → 2 → 1</h2>
+<div class="legend"><span><i style="border-color:var(--sky)"></i>requests in flight at the gateway</span><span><i style="border-color:var(--pink);border-top-style:dashed"></i>KEDA input (30 s average)</span></div>
+<div class="chart" id="c2"><svg id="s2" height="300"></svg><div class="tip" id="t2"></div></div>
+<p class="note">Kubernetes run 4, one sample every 5–7 s. The bottom strip is the number of ready model replicas. The two drops of the KEDA input to 0 come from the laptop's clock jumping, which the README explains.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>How the pieces fit</h2>
+<ol class="steps">
+<li><b>Locust</b><span>simulates users sending streaming chat requests</span></li>
+<li><b>Gateway (FastAPI)</b><span>checks the API key, counts requests in flight, answers 429 when full</span></li>
+<li><b>llama.cpp server</b><span>Qwen2.5-1.5B Q4_K_M, 4 slots, streams tokens back</span></li>
+<li><b>Prometheus</b><span>scrapes metrics from the gateway and the model server</span></li>
+<li><b>KEDA</b><span>reads the in-flight average and scales replicas between 1 and 2</span></li>
+<li><b>Grafana</b><span>dashboards for latency, throughput and queue depth</span></li>
+</ol>
+</div>
+</section>
+
+<footer class="band alt">
+<div class="wrap">
+<p>Code, load-test results and the full write-up: <a href="https://github.com/omar1538/llm-inference-serving">github.com/omar1538/llm-inference-serving</a>. Measured on 2026-12-02 (Compose) and in December 2026 (Kubernetes, k3d on the same laptop).</p>
+</div>
+</footer>
+
+<script>
+{
+// ---------- simulation ----------
+const cv = document.getElementById('sim'), cx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const SPEED = 6, SLOTS = 4, THRESH = 4, READY_AFTER = 6, DOWN_WAIT = 120, WINDOW = 30;
+const MODES = {compose: {limit: 8, max: 1}, k8s: {limit: 24, max: 2}};
+const C = {sky: '#8fd3ff', pink: '#ff5c8a', ink: '#ffffff', mute: '#a9c1da', line: '#24496f', box: '#0e2f52'};
+let mode = 'k8s', nUsers = 4, W = 0, H = 0, t = 0, last = performance.now();
+let users = [], reqs = [], queue = [], replicas = [], samples = [], rejected = 0, belowSince = null, sampleT = 0;
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+function newReplica(ready) { return {slots: Array(SLOTS).fill(null), state: ready ? 'ready' : 'starting', readyAt: t + READY_AFTER}; }
+function reset() {
+  users = Array.from({length: 16}, (_, i) => ({i, next: t + rnd(0, 2), busy: false}));
+  reqs = []; queue = []; replicas = [newReplica(true)]; samples = []; rejected = 0; belowSince = null;
+}
+const inflight = () => reqs.filter(r => r.ph === 'wait' || r.ph === 'gen').length;
+
+function size() {
+  const d = devicePixelRatio || 1; W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0);
+}
+const ro = new ResizeObserver(size); ro.observe(cv);
+
+// layout
+const L = () => ({ux: Math.max(26, W * 0.07), gx: W * 0.33, gw: Math.max(70, W * 0.12), qx: W * 0.55, rx: W * 0.7, rw: W * 0.27});
+const userY = i => 30 + i * (H - 60) / 15;
+function repBox(k) { const l = L(), h = (H - 60) / 2 - 10; return {x: l.rx, y: 30 + k * (h + 20), w: l.rw, h}; }
+function slotPos(k, s) {
+  const b = repBox(k), cw = b.w / 2, ch = (b.h - 30) / 2;
+  return {x: b.x + cw * (s % 2) + cw / 2, y: b.y + 30 + ch * Math.floor(s / 2) + ch / 2};
+}
+function queuePos(n) { const l = L(); return {x: l.qx + (n % 3) * 14 - 14, y: H / 2 - 60 + Math.floor(n / 3) * 14}; }
+
+function target(r) {
+  const l = L();
+  if (r.ph === 'go') return {x: l.gx, y: H / 2};
+  if (r.ph === 'wait') return queuePos(queue.indexOf(r));
+  if (r.ph === 'gen') return slotPos(r.rep, r.slot);
+  return {x: l.ux + 14, y: userY(r.u)};
+}
+
+function step(dt) {
+  t += dt;
+  const m = MODES[mode];
+  // users send requests
+  for (const u of users) {
+    if (u.i >= nUsers || u.busy || t < u.next) continue;
+    u.busy = true;
+    reqs.push({u: u.i, ph: 'go', x: L().ux + 14, y: userY(u.i)});
+  }
+  // arrivals at gateway
+  for (const r of reqs) {
+    if (r.ph === 'go' && Math.hypot(r.x - L().gx, r.y - H / 2) < 6) {
+      if (inflight() >= m.limit) { r.ph = 'rej'; rejected++; }
+      else { r.ph = 'wait'; queue.push(r); }
+    }
+  }
+  // replicas: start, drain, remove
+  for (const p of replicas) if (p.state === 'starting' && t >= p.readyAt) p.state = 'ready';
+  replicas = replicas.filter(p => !(p.state === 'draining' && p.slots.every(s => !s)));
+  // generation
+  for (const r of reqs) if (r.ph === 'gen' && t >= r.done) {
+    replicas[r.rep].slots[r.slot] = null; r.ph = 'back';
+  }
+  // dispatch from queue into free slots of ready replicas
+  replicas.forEach((p, k) => {
+    if (p.state !== 'ready') return;
+    p.slots.forEach((s, j) => {
+      if (s || !queue.length) return;
+      const r = queue.shift(); r.ph = 'gen'; r.rep = k; r.slot = j; r.start = t; r.done = t + rnd(5, 7); p.slots[j] = r;
+    });
+  });
+  // returning dots reach their user
+  for (const r of reqs) if ((r.ph === 'back' || r.ph === 'rej') && Math.hypot(r.x - L().ux - 14, r.y - userY(r.u)) < 6) {
+    r.gone = true; const u = users[r.u]; u.busy = false; u.next = t + rnd(1, 3);
+  }
+  reqs = reqs.filter(r => !r.gone);
+  // KEDA: 30 s average of in-flight requests, desired = ceil(avg / 4), between 1 and max
+  if (t - sampleT >= 1) { sampleT = t; samples.push([t, inflight()]); samples = samples.filter(s => s[0] > t - WINDOW); }
+  const avg = samples.length ? samples.reduce((a, s) => a + s[1], 0) / samples.length : 0;
+  const live = replicas.filter(p => p.state !== 'draining');
+  const want = Math.min(m.max, Math.max(1, Math.ceil(avg / THRESH)));
+  if (want > live.length) {
+    const dr = replicas.find(p => p.state === 'draining');
+    if (dr) dr.state = 'ready'; else replicas.push(newReplica(false));
+    belowSince = null;
+  }
+  else if (want < live.length) {
+    if (belowSince === null) belowSince = t;
+    if (t - belowSince >= DOWN_WAIT) { live[live.length - 1].state = 'draining'; belowSince = null; }
+  } else belowSince = null;
+  return avg;
+}
+
+function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
+function text(s, x, y, col, size, align, weight) { cx.fillStyle = col; cx.font = `${weight || 400} ${size}px "Hanken Grotesk",sans-serif`; cx.textAlign = align || 'left'; cx.fillText(s, x, y); }
+
+function draw(avg) {
+  const l = L(), m = MODES[mode];
+  cx.clearRect(0, 0, W, H);
+  // flow lines
+  cx.strokeStyle = C.line; cx.lineWidth = 1; cx.setLineDash([3, 5]);
+  cx.beginPath(); cx.moveTo(l.ux + 20, H / 2); cx.lineTo(l.rx, H / 2); cx.stroke(); cx.setLineDash([]);
+  // users
+  for (let i = 0; i < 16; i++) {
+    const y = userY(i), on = i < nUsers;
+    cx.fillStyle = on ? C.ink : C.line;
+    cx.beginPath(); cx.arc(l.ux, y - 4, 4, 0, 7); cx.fill();
+    rr(l.ux - 6, y + 1, 12, 7, 4); cx.fill();
+  }
+  text('users', l.ux, H - 6, C.mute, 13, 'center');
+  // gateway
+  const gh = H * 0.5;
+  rr(l.gx - l.gw / 2, H / 2 - gh / 2, l.gw, gh, 10); cx.fillStyle = C.box; cx.fill();
+  cx.strokeStyle = inflight() >= m.limit ? C.pink : C.sky; cx.lineWidth = 2; cx.stroke();
+  text('gateway', l.gx, H / 2 - gh / 2 - 8, C.ink, 14, 'center', 600);
+  text(`${inflight()} / ${m.limit}`, l.gx, H / 2 + gh / 2 - 12, C.mute, 13, 'center');
+  // queue label
+  text('waiting', l.qx, H / 2 - 76, C.mute, 13, 'center');
+  // replicas
+  replicas.forEach((p, k) => {
+    const b = repBox(k);
+    rr(b.x, b.y, b.w, b.h, 10); cx.fillStyle = C.box; cx.fill();
+    cx.lineWidth = 2; cx.strokeStyle = p.state === 'ready' ? C.sky : C.mute;
+    if (p.state !== 'ready') cx.setLineDash([6, 4]); cx.stroke(); cx.setLineDash([]);
+    const label = p.state === 'starting' ? `starting… ${Math.max(0, p.readyAt - t).toFixed(0)} s` : p.state === 'draining' ? 'draining, then stops' : 'llama.cpp replica';
+    text(label, b.x + 10, b.y + 20, p.state === 'ready' ? C.ink : C.mute, 13, 'left', 600);
+    for (let s = 0; s < SLOTS; s++) {
+      const q = slotPos(k, s), sw = b.w / 2 - 12, sh = (b.h - 30) / 2 - 10;
+      rr(q.x - sw / 2, q.y - sh / 2, sw, sh, 6); cx.strokeStyle = C.line; cx.lineWidth = 1; cx.stroke();
+      const r = p.slots[s];
+      if (r) { const f = Math.min(1, (t - r.start) / (r.done - r.start)); rr(q.x - sw / 2, q.y - sh / 2, sw * f, sh, 6); cx.fillStyle = 'rgba(143,211,255,.22)'; cx.fill(); }
+    }
+  });
+  // requests
+  for (const r of reqs) {
+    cx.fillStyle = r.ph === 'rej' ? C.pink : r.ph === 'back' ? C.ink : C.sky;
+    cx.beginPath(); cx.arc(r.x, r.y, 5, 0, 7); cx.fill();
+  }
+  // readouts
+  $('r-inf').textContent = `${inflight()} / ${m.limit}`;
+  $('r-rep').textContent = replicas.filter(p => p.state === 'ready').length + (replicas.some(p => p.state === 'starting') ? ' (+1 starting)' : '');
+  $('r-gen').textContent = reqs.filter(r => r.ph === 'gen').length;
+  $('r-wait').textContent = queue.length;
+  $('r-keda').textContent = mode === 'k8s' ? avg.toFixed(1) : 'off';
+  $('r-rej').textContent = rejected;
+  const gen = reqs.filter(r => r.ph === 'gen').length;
+  let msg;
+  if (replicas.some(p => p.state === 'draining')) msg = 'Load has been low for 120 s, so KEDA removes a replica. It finishes its running answers before it stops.';
+  else if (replicas.some(p => p.state === 'starting')) msg = 'KEDA saw more than 4 requests in flight on average and is adding a second replica.';
+  else if (inflight() >= m.limit) msg = 'The gateway is full, so new requests get an instant 429 (pink) instead of waiting forever.';
+  else if (queue.length) msg = 'All slots are busy, so new requests wait. This waiting is why time to first token jumps.';
+  else if (gen) msg = 'Every request gets a free slot right away and starts streaming tokens back.';
+  else msg = 'Idle. Users think for 1–3 s between requests.';
+  $('rule').textContent = msg;
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000) * SPEED; last = now;
+  const avg = step(dt);
+  const k = Math.min(1, dt / SPEED * 7);
+  for (const r of reqs) { const g = target(r); r.x += (g.x - r.x) * k; r.y += (g.y - r.y) * k; }
+  draw(avg);
+  requestAnimationFrame(frame);
+}
+
+$('users').addEventListener('input', e => { nUsers = +e.target.value; $('uval').textContent = nUsers; });
+for (const id of ['compose', 'k8s']) $('m-' + id).addEventListener('click', () => {
+  mode = id; $('m-compose').setAttribute('aria-pressed', id === 'compose'); $('m-k8s').setAttribute('aria-pressed', id === 'k8s'); reset();
+});
+size(); reset(); requestAnimationFrame(frame);
+
+// ---------- charts ----------
+const NS = 'http://www.w3.org/2000/svg';
+const el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p.appendChild(e); return e; };
+function tip(box, t, html, x, y) { t.innerHTML = html; t.style.left = x + 'px'; t.style.top = y + 'px'; t.style.opacity = 1; }
+
+const U = [1, 2, 4, 8, 16];
+const S1 = [{name: '6 threads', col: C.sky, dash: '', v: [0.13, 0.16, 0.34, 11, 10]},
+            {name: '2 threads', col: C.pink, dash: '6 4', v: [0.45, 0.61, 0.39, 18, 18]}];
+function chart1() {
+  const svg = $('s1'), w = svg.clientWidth, h = 300, m = {l: 36, r: 70, t: 10, b: 30};
+  svg.innerHTML = '';
+  const X = i => m.l + i * (w - m.l - m.r) / (U.length - 1), Y = v => h - m.b - v / 20 * (h - m.t - m.b);
+  for (const v of [0, 5, 10, 15, 20]) {
+    el('line', {x1: m.l, x2: w - m.r, y1: Y(v), y2: Y(v), stroke: C.line}, svg);
+    el('text', {x: m.l - 8, y: Y(v) + 4, fill: C.mute, 'font-size': 13, 'text-anchor': 'end'}, svg).textContent = v + ' s';
+  }
+  U.forEach((u, i) => el('text', {x: X(i), y: h - 8, fill: C.mute, 'font-size': 13, 'text-anchor': 'middle'}, svg).textContent = u + (i === U.length - 1 ? ' users' : ''));
+  const sx = (X(2) + X(3)) / 2;
+  el('line', {x1: sx, x2: sx, y1: m.t, y2: h - m.b, stroke: C.mute, 'stroke-dasharray': '2 4'}, svg);
+  el('text', {x: sx - 6, y: m.t + 12, fill: C.mute, 'font-size': 13, 'text-anchor': 'end'}, svg).textContent = '4 slots full';
+  for (const s of S1) {
+    el('polyline', {points: s.v.map((v, i) => X(i) + ',' + Y(v)).join(' '), fill: 'none', stroke: s.col, 'stroke-width': 2, 'stroke-dasharray': s.dash}, svg);
+    s.v.forEach((v, i) => {
+      el('circle', {cx: X(i), cy: Y(v), r: 4.5, fill: s.col, stroke: '#0e2f52', 'stroke-width': 2}, svg);
+      const hit = el('circle', {cx: X(i), cy: Y(v), r: 14, fill: 'transparent'}, svg);
+      hit.addEventListener('pointerenter', () => tip($('c1'), $('t1'), `<b>${s.name}, ${U[i]} user${U[i] > 1 ? 's' : ''}</b><br>${v} s median`, X(i), Y(v)));
+      hit.addEventListener('pointerleave', () => $('t1').style.opacity = 0);
+    });
+    el('text', {x: X(4) + 10, y: Y(s.v[4]) + 4, fill: C.ink, 'font-size': 13}, svg).textContent = s.name;
+  }
+}
+
+// Recorded samples from docs/results/k8s/run4-replicas.csv: [gateway in flight, KEDA input, ready replicas]
+const R = [[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[6,6,1],[4,5.33,1],[6,5.5,2],[0,0,2],[6,5.5,2],[6,5.6,2],[5,5.8,2],[0,0,2],[0,0,2],[0,0,2],[0,0,2],[0,0,2],[0,0,2],[5,5,2],[2,2,2],[2,2,2],[2,2,2],[2,2,2],[2,2,2],[1,1,2],[1,1,2],[1,1,2],[1,1,2],[6,6,2],[6,6,2],[6,6,2],[6,5.5,2],[6,5.5,2],[6,5.5,2],[6,5.6,2],[5,5.8,2],[5,5.75,2],[5,5.5,2],[5,5.33,2],[13,5,2],[5,5,2],[5,5,2],[5,5,2],[5,5,2],[5,5,2],[5,5,2],[14,13.5,2],[14,13.67,2],[14,13.75,2],[14,13.5,2],[14,13.57,2],[13,0,2],[14,13.5,2],[13,13.67,2],[12,0,2],[14,13.5,2],[14,13.5,2],[10,13,2],[2,11.33,2],[1,9.17,2],[2,5.17,2],[2,3.17,2],[2,1.83,2],[2,1.83,2],[2,2,2],[1,1.83,2],[2,1.83,2],[2,1.83,2],[0,1.5,2],[2,1.5,2],[2,1.67,2],[0,1.33,2],[2,1.67,2],[2,1.67,2],[2,1.67,2],[2,1.67,2],[2,2,2],[1,1.83,2],[2,1.83,2],[2,1.83,2],[1,1.67,2],[2,1.67,1],[1,1.67,1],[2,1.67,1],[2,1.67,1],[0,1.5,1],[0,1.17,1],[0,1,1],[0,0.67,1],[0,0.33,1],[0,0.33,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1],[0,0,1]];
+function chart2() {
+  const svg = $('s2'), w = svg.clientWidth, h = 300, m = {l: 36, r: 12, t: 10}, topH = 190, botY = 225, botH = 50;
+  svg.innerHTML = '';
+  const X = i => m.l + i * (w - m.l - m.r) / (R.length - 1), Y = v => m.t + topH - v / 15 * topH;
+  for (const v of [0, 5, 10, 15]) {
+    el('line', {x1: m.l, x2: w - m.r, y1: Y(v), y2: Y(v), stroke: C.line}, svg);
+    el('text', {x: m.l - 8, y: Y(v) + 4, fill: C.mute, 'font-size': 13, 'text-anchor': 'end'}, svg).textContent = v;
+  }
+  el('line', {x1: m.l, x2: w - m.r, y1: Y(4), y2: Y(4), stroke: C.mute, 'stroke-dasharray': '2 4'}, svg);
+  el('text', {x: w - m.r, y: Y(4) - 6, fill: C.mute, 'font-size': 13, 'text-anchor': 'end'}, svg).textContent = 'KEDA threshold 4';
+  el('polyline', {points: R.map((r, i) => X(i) + ',' + Y(r[0])).join(' '), fill: 'none', stroke: C.sky, 'stroke-width': 2}, svg);
+  el('polyline', {points: R.map((r, i) => X(i) + ',' + Y(r[1])).join(' '), fill: 'none', stroke: C.pink, 'stroke-width': 2, 'stroke-dasharray': '6 4'}, svg);
+  // replica strip as a step line
+  const RY = n => botY + botH - (n - 0.5) / 2 * botH;
+  let d = `M${X(0)},${RY(R[0][2])}`;
+  R.forEach((r, i) => { if (i) d += `H${X(i)}V${RY(r[2])}`; });
+  el('text', {x: m.l - 8, y: RY(1) + 4, fill: C.mute, 'font-size': 13, 'text-anchor': 'end'}, svg).textContent = '1';
+  el('text', {x: m.l - 8, y: RY(2) + 4, fill: C.mute, 'font-size': 13, 'text-anchor': 'end'}, svg).textContent = '2';
+  el('path', {d, fill: 'none', stroke: C.ink, 'stroke-width': 2}, svg);
+  const up = R.findIndex(r => r[2] === 2), down = R.findIndex((r, i) => i > up && r[2] === 1);
+  el('text', {x: X(up) + 6, y: RY(2) - 8, fill: C.ink, 'font-size': 13}, svg).textContent = 'scale-up';
+  el('text', {x: X(down) + 6, y: RY(1) - 8, fill: C.ink, 'font-size': 13}, svg).textContent = 'scale-down';
+  el('text', {x: m.l, y: h - 4, fill: C.mute, 'font-size': 13}, svg).textContent = 'ready replicas, 120 samples';
+  // hover crosshair
+  const cross = el('line', {y1: m.t, y2: botY + botH, stroke: C.mute, opacity: 0}, svg);
+  const hit = el('rect', {x: m.l, y: 0, width: w - m.l - m.r, height: h, fill: 'transparent'}, svg);
+  hit.addEventListener('pointermove', e => {
+    const bx = svg.getBoundingClientRect().left, i = Math.max(0, Math.min(R.length - 1, Math.round((e.clientX - bx - m.l) / (w - m.l - m.r) * (R.length - 1))));
+    cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('opacity', 1);
+    tip($('c2'), $('t2'), `<b>Sample ${i + 1}</b><br>In flight ${R[i][0]} · KEDA input ${R[i][1]}<br>${R[i][2]} ready replica${R[i][2] > 1 ? 's' : ''}`, Math.min(Math.max(X(i), 90), w - 90), Y(Math.max(R[i][0], R[i][1])));
+  });
+  hit.addEventListener('pointerleave', () => { cross.setAttribute('opacity', 0); $('t2').style.opacity = 0; });
+}
+const ro2 = new ResizeObserver(() => { chart1(); chart2(); });
+ro2.observe($('c1')); ro2.observe($('c2'));
+}
+</script>
+</body>
+</html>
